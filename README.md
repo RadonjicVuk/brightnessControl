@@ -5,13 +5,16 @@ Menja osvetljenje ekrana laptopa (Windows) pokretom ruke preko kamere i MediaPip
 - Palac i kažiprst **spojeni** → 0%
 - Palac i kažiprst **potpuno razdvojeni** → 100%
 - Između ide postepeno. Rastojanje se deli sa veličinom šake, pa ne zavisi od udaljenosti od kamere.
-- Ostali prsti (srednji, domali, mali) treba da budu bar malo ispruženi dok podešavaš.
+- Gledaju se samo palac i kažiprst; ostali prsti mogu biti kako god.
 
-## Pauza
+## Zaključavanje
 
-- Stisni **pesnicu** i drži oko 1 sekunde → pauza (krug na vrhu pokazuje napredak). Ponovi za nastavak.
-- Ili pritisni **P**.
-- **Q** ili **Esc** zatvara program.
+- Kad palac i kažiprst **miruju 0.5 s**, osvetljenje se **ZAKLJUČAVA** (traka gore desno pokazuje napredak).
+- Zatim ide **BUFFER 0.3 s**: ništa ne menja osvetljenje, da stigneš da spustiš ruku.
+- Ruka van kadra → ostaje zaključano.
+- Ako posle buffera pomeriš prste (ruka i dalje u kadru, ili se ponovo pojavi), kontrola se otključava → **AKTIVNO**.
+- **P** = ručna pauza, **Q** ili **Esc** zatvara program.
+- Vremena i tolerancije su u `config.py` (`LOCK_HOLD_SECONDS`, `LOCK_BUFFER_SECONDS`, `STILL_TOLERANCE`, `UNLOCK_TOLERANCE`).
 
 ## Pokretanje
 
@@ -33,7 +36,8 @@ Sve je u `config.py`:
 
 ## Fajlovi
 
-- `main.py` – glavna petlja, prikaz, pauza
-- `hand_tracker.py` – MediaPipe praćenje šake i detekcija gestova
+- `main.py` – glavna petlja i prikaz
+- `hand_tracker.py` – MediaPipe praćenje šake
+- `lock_logic.py` – stanja AKTIVNO / BUFFER / ZAKLJUČANO
 - `brightness.py` – menjanje osvetljenja u pozadinskoj niti
 - `config.py` – podešavanja

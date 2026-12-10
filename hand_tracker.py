@@ -12,10 +12,8 @@ import config
 
 WRIST = 0
 THUMB_TIP = 4
-INDEX_PIP, INDEX_TIP = 6, 8
-MIDDLE_MCP, MIDDLE_PIP, MIDDLE_TIP = 9, 10, 12
-RING_PIP, RING_TIP = 14, 16
-PINKY_PIP, PINKY_TIP = 18, 20
+INDEX_TIP = 8
+MIDDLE_MCP = 9
 
 # Linije za crtanje skeleta sake
 CONNECTIONS = [
@@ -53,21 +51,6 @@ class HandState:
     def pinch_ratio(self):
         """Rastojanje palac-kaziprst podeljeno velicinom sake."""
         return self._dist(THUMB_TIP, INDEX_TIP) / self.hand_size
-
-    def _folded(self, tip, pip):
-        # Prst je savijen ako mu je vrh blize zglobu ruke nego srednji zglob prsta
-        return self._dist(WRIST, tip) < self._dist(WRIST, pip)
-
-    @property
-    def others_folded(self):
-        """Srednji, domali i mali prst savijeni."""
-        return (self._folded(MIDDLE_TIP, MIDDLE_PIP)
-                and self._folded(RING_TIP, RING_PIP)
-                and self._folded(PINKY_TIP, PINKY_PIP))
-
-    @property
-    def is_fist(self):
-        return self.others_folded and self._folded(INDEX_TIP, INDEX_PIP)
 
 
 class HandTracker:

@@ -26,5 +26,11 @@ SMOOTHING = 0.25
 # Osvetljenje se salje ekranu tek kad se promeni bar za ovoliko procenata
 MIN_STEP = 2
 
-# Pauza: stisnuta pesnica drzana ovoliko sekundi pali/gasi pauzu
-PAUSE_HOLD_SECONDS = 1.0
+# Zakljucavanje: ako palac i kaziprst miruju ovoliko sekundi, osvetljenje se zakljucava
+LOCK_HOLD_SECONDS = 0.5
+# Posle zakljucavanja: ovoliko sekundi nista ne menja osvetljenje (vreme da spustis ruku)
+LOCK_BUFFER_SECONDS = 0.3
+# "Mirovanje" = odnos prstiju se ne menja vise od ovoga (odnos je rastojanje / velicina sake)
+STILL_TOLERANCE = 0.05
+# Koliko mora da se promeni odnos prstiju da bi se zakljucano otkljucalo
+UNLOCK_TOLERANCE = 0.15

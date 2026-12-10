@@ -1,7 +1,8 @@
 """Kontrola osvetljenja ekrana pokretom ruke (palac + kaziprst).
 
 Prsti spojeni = 0%, potpuno razdvojeni = 100%.
-Stisnuta pesnica ~1 s = pauza / nastavak. Tasteri: P = pauza, Q ili Esc = izlaz.
+Prsti miruju 0.5 s = osvetljenje se zakljucava; pomeranje prstiju otkljucava.
+Tasteri: P = rucna pauza, Q ili Esc = izlaz.
 """
 import time
 
@@ -11,36 +12,49 @@ import numpy as np
 import config
 from brightness import BrightnessController
 from hand_tracker import HandTracker, draw_hand
+from lock_logic import ACTIVE, BUFFER, LOCKED, LockController
+
+WINDOW = "Brightness Control"
+STATE_COLORS = {
+    ACTIVE: (0, 220, 0),
+    BUFFER: (0, 200, 255),
+    LOCKED: (0, 140, 255),
+    "PAUZA": (160, 160, 160),
+}
 
 
 def ratio_to_brightness(ratio: float) -> float:
     return float(np.interp(ratio, [config.RATIO_CLOSED, config.RATIO_OPEN], [0, 100]))
 
 
-def draw_overlay(frame, level, applied, paused, status, fps, fist_progress):
+def draw_overlay(frame, level, applied, label, status, fps, lock_progress, buffer_progress):
     h, w = frame.shape[:2]
+    color = STATE_COLORS[label]
+
     # Traka osvetljenja
     x0, y0, x1, y1 = 20, 80, 50, h - 60
     cv2.rectangle(frame, (x0, y0), (x1, y1), (255, 255, 255), 2)
     fill_y = int(np.interp(level, [0, 100], [y1, y0]))
-    color = (0, 140, 255) if paused else (0, 220, 0)
     cv2.rectangle(frame, (x0 + 2, fill_y), (x1 - 2, y1 - 2), color, -1)
     cv2.putText(frame, f"{int(round(level))}%", (x0 - 5, y1 + 30),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
 
     cv2.putText(frame, f"Ekran: {applied}%", (70, 40),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-    label = "PAUZA" if paused else "AKTIVNO"
-    cv2.putText(frame, label, (w - 170, 40),
+    cv2.putText(frame, label, (w - 210, 40),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
     cv2.putText(frame, status, (70, h - 20),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (230, 230, 230), 1)
     cv2.putText(frame, f"FPS {fps:.0f}", (w - 110, h - 20),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (230, 230, 230), 1)
-    if fist_progress > 0:
-        cx, cy = w // 2, 60
-        cv2.ellipse(frame, (cx, cy), (25, 25), -90, 0, int(360 * fist_progress),
-                    (0, 200, 255), 4)
+
+    # Progres do zakljucavanja / bafera: traka ispod natpisa stanja
+    px0, py0, px1, py1 = w - 210, 55, w - 20, 65
+    progress = buffer_progress if label == BUFFER else lock_progress
+    if label in (ACTIVE, BUFFER) and progress > 0:
+        cv2.rectangle(frame, (px0, py0), (px1, py1), (255, 255, 255), 1)
+        cv2.rectangle(frame, (px0 + 1, py0 + 1),
+                      (px0 + 1 + int((px1 - px0 - 2) * progress), py1 - 1), color, -1)
 
 
 def main():
@@ -52,17 +66,16 @@ def main():
 
     tracker = HandTracker()
     screen = BrightnessController(min_step=config.MIN_STEP)
+    lock = LockController()
 
     smoothed = float(screen.current)
     paused = False
-    fist_start = None
-    fist_toggled = False
     start = time.monotonic()
     last_ts = -1
     prev_t = time.monotonic()
     fps = 0.0
 
-    print("Pokrenuto. Q/Esc = izlaz, P = pauza, pesnica ~1 s = pauza.")
+    print("Pokrenuto. Q/Esc = izlaz, P = pauza. Prsti mirni 0.5 s = zakljucavanje.")
     try:
         while True:
             ok, frame = cap.read()
@@ -72,55 +85,49 @@ def main():
             if config.MIRROR:
                 frame = cv2.flip(frame, 1)
 
-            ts = int((time.monotonic() - start) * 1000)
-            ts = max(ts, last_ts + 1)  # MediaPipe trazi rastuce vreme
+            now = time.monotonic()
+            ts = max(int((now - start) * 1000), last_ts + 1)  # MediaPipe trazi rastuce vreme
             last_ts = ts
             hand = tracker.process(frame, ts)
+            ratio = hand.pinch_ratio if hand else None
 
-            fist_progress = 0.0
-            if hand is None:
-                status = "Ruka nije pronadjena"
-                fist_start, fist_toggled = None, False
-            elif hand.is_fist:
-                now = time.monotonic()
-                if fist_start is None:
-                    fist_start, fist_toggled = now, False
-                held = now - fist_start
-                fist_progress = min(held / config.PAUSE_HOLD_SECONDS, 1.0)
-                if held >= config.PAUSE_HOLD_SECONDS and not fist_toggled:
-                    paused = not paused
-                    fist_toggled = True
-                status = "Pesnica: drzi za pauzu/nastavak"
-                draw_hand(frame, hand, active=False)
+            if paused:
+                label = "PAUZA"
+                status = "Rucna pauza (P za nastavak)"
+                can_change = False
             else:
-                fist_start, fist_toggled = None, False
-                if paused:
-                    status = "Pauza (pesnica ili P za nastavak)"
-                    draw_hand(frame, hand, active=False)
-                elif hand.others_folded:
-                    # Ruka se verovatno steze u pesnicu: ne diraj osvetljenje
-                    status = "Ispruzi ostale prste za kontrolu"
-                    draw_hand(frame, hand, active=False)
+                can_change = lock.update(ratio, now)
+                label = lock.state
+                if lock.state == BUFFER:
+                    status = "Zakljucano - spusti ruku"
+                elif lock.state == LOCKED:
+                    status = "Zakljucano - pomeri prste za otkljucavanje"
+                elif hand is None:
+                    status = "Ruka nije pronadjena"
                 else:
-                    target = ratio_to_brightness(hand.pinch_ratio)
-                    smoothed += config.SMOOTHING * (target - smoothed)
-                    screen.request(smoothed)
-                    status = f"Odnos prstiju: {hand.pinch_ratio:.2f}"
-                    draw_hand(frame, hand, active=True)
+                    status = f"Odnos prstiju: {ratio:.2f}"
 
-            now = time.monotonic()
+            if can_change:
+                target = ratio_to_brightness(ratio)
+                smoothed += config.SMOOTHING * (target - smoothed)
+                screen.request(smoothed)
+
+            if hand is not None:
+                draw_hand(frame, hand, active=(label == ACTIVE))
+
             fps = 0.9 * fps + 0.1 * (1.0 / max(now - prev_t, 1e-6))
             prev_t = now
 
-            draw_overlay(frame, smoothed, screen.current, paused, status, fps, fist_progress)
-            cv2.imshow("Brightness Control", frame)
+            draw_overlay(frame, smoothed, screen.current, label, status, fps,
+                         lock.progress(now), lock.buffer_progress(now))
+            cv2.imshow(WINDOW, frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
             if key == ord("p"):
                 paused = not paused
-            if cv2.getWindowProperty("Brightness Control", cv2.WND_PROP_VISIBLE) < 1:
+            if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
     finally:
         cap.release()
