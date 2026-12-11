@@ -6,6 +6,8 @@ Menja osvetljenje ekrana laptopa (Windows) pokretom ruke preko kamere i MediaPip
 - Palac i kažiprst **potpuno razdvojeni** → 100%
 - Između ide postepeno. Rastojanje se deli sa veličinom šake, pa ne zavisi od udaljenosti od kamere.
 - Gledaju se samo palac i kažiprst; ostali prsti mogu biti kako god.
+- Kontrola radi samo kad je **dlan okrenut ka kameri** (`PALM_FACING_MIN`). Bočno okrenuta ruka ili nadlanica se ignorišu.
+- Protiv lažnih detekcija (npr. uvo): viši prag pouzdanosti, provera leva/desna šaka, minimalna veličina i šaka mora da prođe provere nekoliko frejmova zaredom (`STABLE_FRAMES`).
 
 ## Zaključavanje
 

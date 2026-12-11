@@ -12,8 +12,19 @@ MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/latest/hand_landmarker.task"
 )
-MIN_DETECTION_CONFIDENCE = 0.6
-MIN_TRACKING_CONFIDENCE = 0.5
+MIN_DETECTION_CONFIDENCE = 0.8   # vise = manje laznih detekcija (npr. uvo)
+MIN_PRESENCE_CONFIDENCE = 0.8
+MIN_TRACKING_CONFIDENCE = 0.6
+
+# Dodatne provere da je to stvarno saka
+MIN_HANDEDNESS_SCORE = 0.8   # koliko je model siguran da je leva/desna saka
+MIN_HAND_SIZE_PX = 40        # zglob -> koren srednjeg prsta; manje = premalo/predaleko
+STABLE_FRAMES = 4            # saka mora da prodje provere ovoliko frejmova zaredom
+
+# Dlan ka kameri: 1 = pravo ka kameri, 0 = bocno. Ispod ovoga kontrola ne radi.
+PALM_FACING_MIN = 0.35
+# Ako kontrola radi samo kad je NADLANICA ka kameri, stavi True
+INVERT_PALM_CHECK = False
 
 # Mapiranje rastojanja palac-kaziprst u osvetljenje.
 # Rastojanje se deli sa velicinom sake (zglob -> koren srednjeg prsta),

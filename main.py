@@ -23,6 +23,17 @@ STATE_COLORS = {
 }
 
 
+def check_hand(hand):
+    """Vraca None ako je saka u redu, inace poruku zasto se ne koristi."""
+    if hand.handedness_score < config.MIN_HANDEDNESS_SCORE:
+        return "Nije sigurno da je saka"
+    if hand.hand_size < config.MIN_HAND_SIZE_PX:
+        return "Saka je predaleko"
+    if hand.palm_facing < config.PALM_FACING_MIN:
+        return "Okreni dlan ka kameri"
+    return None
+
+
 def ratio_to_brightness(ratio: float) -> float:
     return float(np.interp(ratio, [config.RATIO_CLOSED, config.RATIO_OPEN], [0, 100]))
 
@@ -70,6 +81,7 @@ def main():
 
     smoothed = float(screen.current)
     paused = False
+    stable_count = 0
     start = time.monotonic()
     last_ts = -1
     prev_t = time.monotonic()
@@ -89,7 +101,11 @@ def main():
             ts = max(int((now - start) * 1000), last_ts + 1)  # MediaPipe trazi rastuce vreme
             last_ts = ts
             hand = tracker.process(frame, ts)
-            ratio = hand.pinch_ratio if hand else None
+            reject = check_hand(hand) if hand else None
+            stable_count = stable_count + 1 if (hand and reject is None) else 0
+            valid = stable_count >= config.STABLE_FRAMES
+            # Nevazeca saka se tretira kao da ruke nema (zakljucano ostaje zakljucano)
+            ratio = hand.pinch_ratio if valid else None
 
             if paused:
                 label = "PAUZA"
@@ -104,8 +120,12 @@ def main():
                     status = "Zakljucano - pomeri prste za otkljucavanje"
                 elif hand is None:
                     status = "Ruka nije pronadjena"
+                elif reject:
+                    status = f"{reject} (dlan: {hand.palm_facing:.2f})"
+                elif not valid:
+                    status = "Proveravam saku..."
                 else:
-                    status = f"Odnos prstiju: {ratio:.2f}"
+                    status = f"Odnos prstiju: {ratio:.2f}  Dlan: {hand.palm_facing:.2f}"
 
             if can_change:
                 target = ratio_to_brightness(ratio)
@@ -113,7 +133,7 @@ def main():
                 screen.request(smoothed)
 
             if hand is not None:
-                draw_hand(frame, hand, active=(label == ACTIVE))
+                draw_hand(frame, hand, active=(label == ACTIVE and valid))
 
             fps = 0.9 * fps + 0.1 * (1.0 / max(now - prev_t, 1e-6))
             prev_t = now
