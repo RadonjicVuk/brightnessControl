@@ -128,7 +128,8 @@ def main():
                 elif lock.state == LOCKED:
                     status = "Zakljucano - pomeri prste za otkljucavanje"
                 elif hand is None:
-                    status = "Ruka nije pronadjena"
+                    status = ("Vidim telo, ne vidim saku - podigni ruku"
+                              if tracker.body_found else "Ruka nije pronadjena")
                 elif reject:
                     status = f"{reject} (ka kameri: {hand.pointing:.2f})"
                 elif not valid:
@@ -141,6 +142,11 @@ def main():
                 smoothed += config.SMOOTHING * (target - smoothed)
                 screen.request(smoothed)
 
+            if tracker.last_crop:
+                x0, y0, side = tracker.last_crop
+                cv2.rectangle(frame, (x0, y0), (x0 + side, y0 + side), (255, 200, 0), 1)
+                cv2.putText(frame, "daljina", (x0, max(y0 - 5, 12)),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 200, 0), 1)
             if hand is not None:
                 draw_hand(frame, hand, active=(label == ACTIVE and valid))
 

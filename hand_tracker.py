@@ -25,12 +25,13 @@ CONNECTIONS = [
 ]
 
 
-def ensure_model() -> str:
-    if not os.path.exists(config.MODEL_PATH):
-        os.makedirs(os.path.dirname(config.MODEL_PATH), exist_ok=True)
-        print("Skidam MediaPipe model za saku (jednom)...")
-        urllib.request.urlretrieve(config.MODEL_URL, config.MODEL_PATH)
-    return config.MODEL_PATH
+def ensure_model(path=None, url=None) -> str:
+    path, url = path or config.MODEL_PATH, url or config.MODEL_URL
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        print(f"Skidam MediaPipe model {os.path.basename(path)} (jednom)...")
+        urllib.request.urlretrieve(url, path)
+    return path
 
 
 class HandState:
@@ -77,38 +78,126 @@ class HandState:
                    self._finger_pointing(INDEX_MCP, INDEX_TIP))
 
 
+# Pose tacke: (zglob, mali prst, kaziprst, palac) za levu i desnu ruku
+POSE_HANDS = [(15, 17, 19, 21), (16, 18, 20, 22)]
+POSE_L_SHOULDER, POSE_R_SHOULDER = 11, 12
+
+
+def _to_mp_image(bgr):
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    return mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+
+
+def _hand_options(mode):
+    return vision.HandLandmarkerOptions(
+        base_options=mp_python.BaseOptions(model_asset_path=ensure_model()),
+        running_mode=mode,
+        num_hands=1,
+        min_hand_detection_confidence=config.MIN_DETECTION_CONFIDENCE,
+        min_hand_presence_confidence=config.MIN_PRESENCE_CONFIDENCE,
+        min_tracking_confidence=config.MIN_TRACKING_CONFIDENCE,
+    )
+
+
+def _to_state(result, mapper):
+    if not result.hand_landmarks:
+        return None
+    lm = result.hand_landmarks[0]
+    label, score = "Right", 1.0
+    if result.handedness and result.handedness[0]:
+        label = result.handedness[0][0].category_name
+        score = result.handedness[0][0].score
+    world = None
+    if result.hand_world_landmarks:
+        world = [(p.x, p.y, p.z) for p in result.hand_world_landmarks[0]]
+    return HandState([mapper(p.x, p.y) for p in lm], world, label, score)
+
+
 class HandTracker:
+    """Prvo trazi saku u celom kadru. Ako je ne nadje (npr. ruka je daleko i mala),
+    Pose model nadje zglob ruke, pa se saka trazi na uvecanom isecku oko zgloba."""
+
     def __init__(self):
-        options = vision.HandLandmarkerOptions(
-            base_options=mp_python.BaseOptions(model_asset_path=ensure_model()),
-            running_mode=vision.RunningMode.VIDEO,
-            num_hands=1,
-            min_hand_detection_confidence=config.MIN_DETECTION_CONFIDENCE,
-            min_hand_presence_confidence=config.MIN_PRESENCE_CONFIDENCE,
-            min_tracking_confidence=config.MIN_TRACKING_CONFIDENCE,
-        )
-        self._landmarker = vision.HandLandmarker.create_from_options(options)
+        self._hand_full = vision.HandLandmarker.create_from_options(
+            _hand_options(vision.RunningMode.VIDEO))
+        self._hand_crop = None
+        self._pose = None
+        if config.FAR_MODE:
+            self._hand_crop = vision.HandLandmarker.create_from_options(
+                _hand_options(vision.RunningMode.IMAGE))
+            pose_opts = vision.PoseLandmarkerOptions(
+                base_options=mp_python.BaseOptions(
+                    model_asset_path=ensure_model(config.POSE_MODEL_PATH, config.POSE_MODEL_URL)),
+                running_mode=vision.RunningMode.VIDEO,
+                num_poses=1,
+                min_pose_detection_confidence=0.5,
+                min_pose_presence_confidence=0.5,
+                min_tracking_confidence=0.5,
+            )
+            self._pose = vision.PoseLandmarker.create_from_options(pose_opts)
+        self.last_crop = None  # (x0, y0, side) poslednjeg isecka, za prikaz
+        self.body_found = False  # Pose je nasao telo (za poruku na ekranu)
 
     def process(self, frame_bgr, timestamp_ms: int):
         """Vraca HandState ili None ako saka nije pronadjena."""
         h, w = frame_bgr.shape[:2]
-        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        result = self._landmarker.detect_for_video(image, timestamp_ms)
-        if not result.hand_landmarks:
+        self.last_crop = None
+        self.body_found = False
+        result = self._hand_full.detect_for_video(_to_mp_image(frame_bgr), timestamp_ms)
+        state = _to_state(result, lambda x, y: (x * w, y * h))
+        if state is not None or self._pose is None:
+            return state
+        return self._process_far(frame_bgr, timestamp_ms)
+
+    def _process_far(self, frame_bgr, timestamp_ms):
+        h, w = frame_bgr.shape[:2]
+        pose = self._pose.detect_for_video(_to_mp_image(frame_bgr), timestamp_ms)
+        if not pose.pose_landmarks:
             return None
-        lm = result.hand_landmarks[0]
-        label, score = "Right", 1.0
-        if result.handedness and result.handedness[0]:
-            label = result.handedness[0][0].category_name
-            score = result.handedness[0][0].score
-        world = None
-        if result.hand_world_landmarks:
-            world = [(p.x, p.y, p.z) for p in result.hand_world_landmarks[0]]
-        return HandState([(p.x * w, p.y * h) for p in lm], world, label, score)
+        lm = pose.pose_landmarks[0]
+        self.body_found = True
+
+        def px(i):
+            return lm[i].x * w, lm[i].y * h
+
+        (lsx, lsy), (rsx, rsy) = px(POSE_L_SHOULDER), px(POSE_R_SHOULDER)
+        shoulder = math.hypot(lsx - rsx, lsy - rsy)
+
+        candidates = []
+        for ids in POSE_HANDS:
+            vis = min(getattr(lm[i], "visibility", 1.0) or 0.0 for i in ids)
+            if vis < 0.3:
+                continue
+            pts = [px(i) for i in ids]
+            cx = sum(p[0] for p in pts) / len(pts)
+            cy = sum(p[1] for p in pts) / len(pts)
+            reach = max(math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) for p in pts[1:])
+            side = max(config.CROP_SCALE * max(shoulder * 0.5, reach * 2.5), 48)
+            candidates.append((cy, cx, side))
+        candidates.sort()  # visa ruka (manji y) prva
+
+        for cy, cx, side in candidates:
+            side = int(min(side, w, h))
+            x0 = int(min(max(cx - side / 2, 0), w - side))
+            y0 = int(min(max(cy - side / 2, 0), h - side))
+            crop = frame_bgr[y0:y0 + side, x0:x0 + side]
+            if crop.size == 0:
+                continue
+            crop = cv2.resize(crop, (config.CROP_SIZE, config.CROP_SIZE),
+                              interpolation=cv2.INTER_CUBIC)
+            result = self._hand_crop.detect(_to_mp_image(crop))
+            state = _to_state(result, lambda x, y, x0=x0, y0=y0, s=side: (x0 + x * s, y0 + y * s))
+            if state is not None:
+                self.last_crop = (x0, y0, side)
+                return state
+        return None
 
     def close(self):
-        self._landmarker.close()
+        self._hand_full.close()
+        if self._hand_crop:
+            self._hand_crop.close()
+        if self._pose:
+            self._pose.close()
 
 
 def draw_hand(frame, hand: HandState, active: bool):

@@ -13,6 +13,17 @@ MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/latest/hand_landmarker.task"
 )
+# Rezim za daljinu: ako saka nije nadjena u celom kadru, Pose model nadje zglob
+# ruke i saka se trazi na uvecanom isecku oko njega (radi i na 2+ m).
+FAR_MODE = True
+POSE_MODEL_PATH = "models/pose_landmarker_lite.task"
+POSE_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+    "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+)
+CROP_SIZE = 320     # isecak oko ruke se uvecava na ovu velicinu (px)
+CROP_SCALE = 1.0    # vece = siri isecak oko zgloba
+
 # Nize = radi sa vece daljine, vise = manje laznih detekcija (npr. uvo).
 # Lazne detekcije dodatno filtriraju STABLE_FRAMES i provera prstiju ka kameri.
 MIN_DETECTION_CONFIDENCE = 0.6
