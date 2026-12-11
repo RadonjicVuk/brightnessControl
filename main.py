@@ -115,7 +115,7 @@ def main():
                 can_change = lock.update(ratio, now)
                 label = lock.state
                 if lock.state == BUFFER:
-                    status = "Zakljucano - spusti ruku"
+                    status = "Pokret posle zakljucavanja - proveravam..."
                 elif lock.state == LOCKED:
                     status = "Zakljucano - pomeri prste za otkljucavanje"
                 elif hand is None:

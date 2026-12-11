@@ -40,8 +40,11 @@ MIN_STEP = 2
 
 # Zakljucavanje: ako palac i kaziprst miruju ovoliko sekundi, osvetljenje se zakljucava
 LOCK_HOLD_SECONDS = 0.5
-# Posle zakljucavanja: ovoliko sekundi nista ne menja osvetljenje (vreme da spustis ruku)
-LOCK_BUFFER_SECONDS = 1.0
+# Kad je zakljucano, prvi pokret prstiju pokrece buffer: ovoliko sekundi nista ne
+# menja osvetljenje. Ako pokret traje i posle toga -> otkljucava se.
+LOCK_BUFFER_SECONDS = 0.3
+# Ako se tokom buffera prsti smire ovoliko sekundi (ili ruka nestane) -> ostaje zakljucano
+BUFFER_STILL_SECONDS = 0.15
 # "Mirovanje" = odnos prstiju se ne menja vise od ovoga (odnos je rastojanje / velicina sake)
 STILL_TOLERANCE = 0.05
 # Koliko mora da se promeni odnos prstiju da bi se zakljucano otkljucalo

@@ -11,12 +11,13 @@ Menja osvetljenje ekrana laptopa (Windows) pokretom ruke preko kamere i MediaPip
 
 ## Zaključavanje
 
-- Kad palac i kažiprst **miruju 0.5 s**, osvetljenje se **ZAKLJUČAVA** (traka gore desno pokazuje napredak).
-- Zatim ide **BUFFER 1 s**: ništa ne menja osvetljenje, da stigneš da spustiš ruku.
+- Kad palac i kažiprst **miruju 0.5 s**, osvetljenje se odmah **ZAKLJUČAVA** (traka gore desno pokazuje napredak).
+- Kad je zaključano, prvi pokret prstiju pokreće **BUFFER 0.3 s**: tada se osvetljenje ne menja.
+  - Ako ruka nestane ili se smiri u tom periodu → ostaje zaključano (to je bilo samo spuštanje ruke).
+  - Ako pokret traje i posle 0.3 s → otključava se → **AKTIVNO**.
 - Ruka van kadra → ostaje zaključano.
-- Ako posle buffera pomeriš prste (ruka i dalje u kadru, ili se ponovo pojavi), kontrola se otključava → **AKTIVNO**.
 - **P** = ručna pauza, **Q** ili **Esc** zatvara program.
-- Vremena i tolerancije su u `config.py` (`LOCK_HOLD_SECONDS`, `LOCK_BUFFER_SECONDS`, `STILL_TOLERANCE`, `UNLOCK_TOLERANCE`).
+- Vremena i tolerancije su u `config.py` (`LOCK_HOLD_SECONDS`, `LOCK_BUFFER_SECONDS`, `BUFFER_STILL_SECONDS`, `STILL_TOLERANCE`, `UNLOCK_TOLERANCE`).
 
 ## Pokretanje
 
