@@ -7,8 +7,7 @@ Menja osvetljenje ekrana laptopa (Windows) pokretom ruke preko kamere i MediaPip
 - Između ide postepeno. Rastojanje se deli sa veličinom šake, pa ne zavisi od udaljenosti od kamere.
 - Gledaju se samo palac i kažiprst; ostali prsti mogu biti kako god.
 - Kontrola radi samo kad su **vrhovi palca i kažiprsta upereni ka kameri** (`FINGER_POINTING_MIN`). Prsti upereni gore ili u stranu se ignorišu.
-- Protiv lažnih detekcija (npr. uvo): provera leva/desna šaka, prsti ka kameri i šaka mora da prođe provere nekoliko frejmova zaredom (`STABLE_FRAMES`).
-- Radi i sa veće daljine: kamera je na 1280x720, a minimalna veličina šake je isključena (`MIN_HAND_SIZE_PX = 0`).
+- Protiv lažnih detekcija (npr. uvo): viši prag pouzdanosti, provera leva/desna šaka, minimalna veličina i šaka mora da prođe provere nekoliko frejmova zaredom (`STABLE_FRAMES`).
 
 ## Zaključavanje
 

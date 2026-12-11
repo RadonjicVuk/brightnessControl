@@ -2,9 +2,8 @@
 
 # Kamera
 CAMERA_INDEX = 0          # 0 = ugradjena kamera laptopa
-# Veca rezolucija = saka se bolje vidi sa vece daljine (ako FPS padne, vrati na 640x480)
-FRAME_WIDTH = 1280
-FRAME_HEIGHT = 720
+FRAME_WIDTH = 640
+FRAME_HEIGHT = 480
 MIRROR = True             # prikaz kao u ogledalu
 
 # MediaPipe model (skida se automatski pri prvom pokretanju)
@@ -13,15 +12,13 @@ MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/latest/hand_landmarker.task"
 )
-# Nize = radi sa vece daljine, vise = manje laznih detekcija (npr. uvo).
-# Lazne detekcije dodatno filtriraju STABLE_FRAMES i provera prstiju ka kameri.
-MIN_DETECTION_CONFIDENCE = 0.6
-MIN_PRESENCE_CONFIDENCE = 0.6
-MIN_TRACKING_CONFIDENCE = 0.5
+MIN_DETECTION_CONFIDENCE = 0.8   # vise = manje laznih detekcija (npr. uvo)
+MIN_PRESENCE_CONFIDENCE = 0.8
+MIN_TRACKING_CONFIDENCE = 0.6
 
 # Dodatne provere da je to stvarno saka
-MIN_HANDEDNESS_SCORE = 0.7   # koliko je model siguran da je leva/desna saka
-MIN_HAND_SIZE_PX = 0         # zglob -> koren srednjeg prsta u pikselima; 0 = bez ogranicenja daljine
+MIN_HANDEDNESS_SCORE = 0.8   # koliko je model siguran da je leva/desna saka
+MIN_HAND_SIZE_PX = 40        # zglob -> koren srednjeg prsta; manje = premalo/predaleko
 STABLE_FRAMES = 4            # saka mora da prodje provere ovoliko frejmova zaredom
 
 # Vrhovi palca i kaziprsta ka kameri: 1 = pravo u kameru, 0 = paralelno ekranu.
