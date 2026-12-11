@@ -11,6 +11,7 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 os.chdir(os.path.dirname(os.path.abspath(__file__)))  # radi i na dupli klik
 
 import ctypes
+import threading
 import time
 import traceback
 
@@ -49,14 +50,58 @@ def ratio_to_brightness(ratio: float) -> float:
     return float(np.interp(ratio, [config.RATIO_CLOSED, config.RATIO_OPEN], [0, 100]))
 
 
+class Camera:
+    """Cita kameru u posebnoj niti i uvek daje NAJNOVIJI kadar.
+
+    Bez ovoga, ako je obrada malo sporija od kamere, kadrovi se gomilaju u
+    baferu drajvera i slika kasni (oseca se kao kocenje).
+    """
+
+    def __init__(self, cap):
+        self._cap = cap
+        self._frame = None
+        self._seq = 0
+        self._ok = True
+        self._cond = threading.Condition()
+        self._running = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while self._running:
+            ok, frame = self._cap.read()
+            with self._cond:
+                self._ok = ok
+                if ok:
+                    self._frame = frame
+                    self._seq += 1
+                self._cond.notify_all()
+            if not ok:
+                return
+
+    def read(self, last_seq, timeout=2.0):
+        """Ceka kadar noviji od last_seq. Vraca (ok, frame, seq)."""
+        with self._cond:
+            self._cond.wait_for(lambda: self._seq != last_seq or not self._ok, timeout)
+            if self._seq == last_seq:
+                return False, None, last_seq
+            return True, self._frame, self._seq
+
+    def release(self):
+        self._running = False
+        self._thread.join(timeout=1)
+        self._cap.release()
+
+
 def open_camera():
     cap = cv2.VideoCapture(config.CAMERA_INDEX, cv2.CAP_DSHOW)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
+    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     if cap.isOpened():
         ok, _ = cap.read()
         if ok:
-            return cap
+            return Camera(cap)
     cap.release()
     return None
 
@@ -100,10 +145,11 @@ def main():
     last_ts = -1
     prev_t = time.monotonic()
     fps = 0.0
+    seq = 0
 
     try:
         while True:
-            ok, frame = cap.read()
+            ok, frame, seq = cap.read(seq)
             if not ok:
                 show_error("Kamera je prestala da radi",
                            "Kamera više ne šalje sliku. Možda ju je preuzeo drugi program.\n"

@@ -1,8 +1,11 @@
 """Izgled prozora: traka osvetljenja, stanje, poruke, uputstvo.
 
-Oblici se crtaju preko OpenCV-a, a tekst preko Pillow-a (zbog slova č, ć, š, ž, đ).
+Brzina: svaki panel sa tekstom (Pillow, zbog slova č, ć, š, ž, đ) se iscrta JEDNOM
+kao "sprite" (slika + providnost) i cuva u kesu. U svakom frejmu se samo utapa
+u mali deo slike preko cv2.blendLinear, pa crtanje traje par milisekundi.
 """
 import os
+from collections import OrderedDict
 
 import cv2
 import numpy as np
@@ -10,16 +13,24 @@ from PIL import Image, ImageDraw, ImageFont
 
 from hand_tracker import CONNECTIONS, INDEX_TIP, THUMB_TIP
 
-# Boje (BGR za OpenCV)
+SCALE = 1.5  # kadar 640x480 se prikazuje kao 960x720
+
+# Boje (RGB za Pillow, BGR za OpenCV)
 WHITE = (255, 255, 255)
-MUTED = (200, 200, 200)
-PANEL = (28, 24, 22)
-STATE_STYLE = {
-    "AKTIVNO": ("Aktivno", (120, 205, 90)),
-    "ZAKLJUCANO": ("Zaključano", (235, 160, 70)),
-    "BUFFER": ("Otključavam…", (40, 185, 255)),
+MUTED = (205, 205, 205)
+PANEL_RGB = (22, 24, 28)
+STATE_STYLE = {  # naziv, boja RGB
+    "AKTIVNO": ("Aktivno", (90, 205, 120)),
+    "ZAKLJUCANO": ("Zaključano", (70, 160, 235)),
+    "BUFFER": ("Otključavam…", (255, 185, 40)),
     "PAUZA": ("Pauza", (150, 150, 150)),
 }
+SUN_RGB = (255, 230, 120)
+
+
+def bgr(rgb):
+    return rgb[2], rgb[1], rgb[0]
+
 
 _FONT_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 _font_cache = {}
@@ -40,57 +51,161 @@ def _font(size, bold=False):
     return _font_cache[key]
 
 
-def _rounded_rect(img, x0, y0, x1, y1, r, color):
-    r = int(max(0, min(r, (x1 - x0) // 2, (y1 - y0) // 2)))
-    cv2.rectangle(img, (x0 + r, y0), (x1 - r, y1), color, -1, cv2.LINE_AA)
-    cv2.rectangle(img, (x0, y0 + r), (x1, y1 - r), color, -1, cv2.LINE_AA)
-    for cx, cy in ((x0 + r, y0 + r), (x1 - r, y0 + r), (x0 + r, y1 - r), (x1 - r, y1 - r)):
-        cv2.circle(img, (cx, cy), r, color, -1, cv2.LINE_AA)
+class Sprite:
+    """Slika (BGR) + providnost (0..1), spremna za brzo utapanje u kadar."""
+
+    def __init__(self, rgba: Image.Image):
+        arr = np.asarray(rgba.convert("RGBA"))
+        self.bgr = np.ascontiguousarray(arr[:, :, 2::-1])
+        self.alpha = np.ascontiguousarray(arr[:, :, 3].astype(np.float32) / 255.0)
+        self.h, self.w = self.alpha.shape
+
+    def blit(self, img, x, y):
+        x, y = int(x), int(y)
+        H, W = img.shape[:2]
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + self.w, W), min(y + self.h, H)
+        if x1 <= x0 or y1 <= y0:
+            return
+        sx, sy = x0 - x, y0 - y
+        src = self.bgr[sy:sy + y1 - y0, sx:sx + x1 - x0]
+        a = self.alpha[sy:sy + y1 - y0, sx:sx + x1 - x0]
+        roi = img[y0:y1, x0:x1]
+        roi[:] = cv2.blendLinear(src, roi, a, 1.0 - a)
 
 
-def _panel(img, x0, y0, x1, y1, r=14, alpha=0.55, color=PANEL):
-    """Poluprovidan zaobljen panel."""
-    x0, y0 = max(x0, 0), max(y0, 0)
-    x1, y1 = min(x1, img.shape[1]), min(y1, img.shape[0])
-    if x1 <= x0 or y1 <= y0:
-        return
-    roi = img[y0:y1, x0:x1]
-    layer = roi.copy()
-    _rounded_rect(layer, 0, 0, x1 - x0 - 1, y1 - y0 - 1, r, color)
-    mask = np.zeros(roi.shape[:2], np.uint8)
-    _rounded_rect(mask, 0, 0, x1 - x0 - 1, y1 - y0 - 1, r, 255)
-    blended = cv2.addWeighted(layer, alpha, roi, 1 - alpha, 0)
-    roi[mask > 0] = blended[mask > 0]
+class SpriteCache:
+    def __init__(self, limit=300):
+        self._d = OrderedDict()
+        self._limit = limit
+
+    def get(self, key, make):
+        if key in self._d:
+            self._d.move_to_end(key)
+            return self._d[key]
+        sprite = make()
+        self._d[key] = sprite
+        if len(self._d) > self._limit:
+            self._d.popitem(last=False)
+        return sprite
 
 
-def _mix(c1, c2, t):
-    return tuple(int(a + (b - a) * t) for a, b in zip(c1, c2))
+def _pill(text, size, bold=True, dot=None, pad_x=22, height=None, alpha=0.7):
+    """Zaobljen poluprovidan panel sa tekstom (i opciono obojenom tackom)."""
+    font = _font(size, bold)
+    tw = int(font.getlength(text))
+    height = height or int(size * 2.1)
+    dot_w = 22 if dot else 0
+    w = tw + 2 * pad_x + dot_w
+    im = Image.new("RGBA", (w, height), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, w - 1, height - 1), radius=height // 2,
+                        fill=PANEL_RGB + (int(255 * alpha),))
+    x = pad_x
+    if dot:
+        d.ellipse((x - 4, height / 2 - 7, x + 10, height / 2 + 7), fill=dot + (255,))
+        x += dot_w
+    d.text((x, height / 2), text, font=font, fill=WHITE + (255,), anchor="lm")
+    return Sprite(im)
+
+
+def _text(text, size, color=WHITE, bold=False):
+    font = _font(size, bold)
+    l, t, r, b = font.getbbox(text)
+    im = Image.new("RGBA", (r - l + 4, b - t + 4), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((2 - l, 2 - t), text, font=font, fill=color + (255,))
+    return Sprite(im)
 
 
 class Ui:
+    W, H = int(640 * SCALE), int(480 * SCALE)
+
     def __init__(self):
-        self.shown_level = None   # animirana vrednost trake
+        self.shown_level = None
         self.toast_text = None
         self.toast_until = 0.0
-        self._texts = []
+        self._cache = SpriteCache()
+        W, H = self.W, self.H
+        # Statični delovi, napravljeni jednom
+        self._shade_top = self._make_shade(W, 90, top=True)
+        self._shade_bottom = self._make_shade(W, 120, top=False)
+        self._title = _text("Osvetljenje", 22, WHITE, bold=True)
+        self._keys = _text("P  pauza     H  pomoć     D  detalji     Q  izlaz", 15, MUTED)
+        self._bar_x0, self._bar_x1 = W - 86, W - 46
+        self._bar_y0, self._bar_y1 = 110, H - 150
+        self._bar_panel = self._make_bar_panel()
+        self._bar_fill = self._make_bar_fill()
+        self._help = self._make_help()
 
-    # ---------- tekst ----------
-    def _text(self, text, xy, size, color=WHITE, bold=False, anchor="la"):
-        self._texts.append((text, xy, size, color, bold, anchor))
+    # ---------- staticni sprite-ovi ----------
+    @staticmethod
+    def _make_shade(w, h, top):
+        a = np.linspace(0.55, 0.0, h) if top else np.linspace(0.0, 0.6, h)
+        im = np.zeros((h, w, 4), np.uint8)
+        im[:, :, 3] = (a[:, None] * 255).astype(np.uint8)
+        return Sprite(Image.fromarray(im, "RGBA"))
 
-    def _text_width(self, text, size, bold=False):
-        return _font(size, bold).getlength(text)
+    def _make_bar_panel(self):
+        x0, x1, y0, y1 = self._bar_x0, self._bar_x1, self._bar_y0, self._bar_y1
+        px0, py0 = x0 - 22, y0 - 20
+        w, h = (x1 + 22) - px0, (y1 + 92) - py0
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=26, fill=PANEL_RGB + (140,))
+        d.rounded_rectangle((22, 20, 22 + x1 - x0, 20 + y1 - y0), radius=20, fill=(70, 70, 70, 255))
+        sx, sy = w // 2, 20 + (y1 - y0) + 34
+        d.ellipse((sx - 8, sy - 8, sx + 8, sy + 8), fill=SUN_RGB + (255,))
+        for k in range(8):
+            a = k * np.pi / 4
+            d.line((sx + 12 * np.cos(a), sy + 12 * np.sin(a),
+                    sx + 17 * np.cos(a), sy + 17 * np.sin(a)), fill=SUN_RGB + (255,), width=2)
+        self._bar_panel_xy = (px0, py0)
+        self._pct_center = (px0 + sx, py0 + sy + 36)
+        return Sprite(im)
 
-    def _flush_text(self, img):
-        if not self._texts:
-            return img
-        pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-        draw = ImageDraw.Draw(pil)
-        for text, xy, size, color, bold, anchor in self._texts:
-            b, g, r = color
-            draw.text(xy, text, font=_font(size, bold), fill=(r, g, b), anchor=anchor)
-        self._texts = []
-        return cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+    def _make_bar_fill(self):
+        """Gradijent trake (pun), iz njega se za svaki nivo isece deo."""
+        w = self._bar_x1 - self._bar_x0 + 1
+        h = self._bar_y1 - self._bar_y0 + 1
+        t = np.linspace(1.0, 0.0, h)[:, None]
+        dark, bright = np.array((160, 120, 90)), np.array((255, 230, 120))
+        rgb = (dark + (bright - dark) * t[..., None]).astype(np.uint8)
+        rgb = np.repeat(rgb, w, axis=1)
+        return rgb
+
+    def _fill_sprite(self, level_int):
+        def make():
+            w = self._bar_x1 - self._bar_x0 + 1
+            h = self._bar_y1 - self._bar_y0 + 1
+            top = int(round(h * (1 - level_int / 100.0)))
+            mask = Image.new("L", (w, h), 0)
+            if h - top > 2:
+                ImageDraw.Draw(mask).rounded_rectangle((0, top, w - 1, h - 1),
+                                                       radius=min(20, (h - top) // 2), fill=255)
+            rgba = np.dstack([self._bar_fill, np.asarray(mask)])
+            return Sprite(Image.fromarray(rgba, "RGBA"))
+        return self._cache.get(("fill", level_int), make)
+
+    def _make_help(self):
+        w, h = self.W - 240, 360
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=22, fill=PANEL_RGB + (210,))
+        d.text((36, 32), "Kako se koristi", font=_font(28, True), fill=WHITE + (255,))
+        steps = [
+            "Podigni ruku ispred kamere, prsti okrenuti ka kameri.",
+            "Raširi palac i kažiprst za svetlije, spoji ih za tamnije.",
+            "Drži prste mirno pola sekunde i osvetljenje se zaključa.",
+            "Spusti ruku. Kad poželiš promenu, samo pomeri prste.",
+        ]
+        green = STATE_STYLE["AKTIVNO"][1]
+        for n, text in enumerate(steps):
+            yy = 100 + n * 56
+            d.ellipse((52 - 17, yy - 17, 52 + 17, yy + 17), fill=green + (255,))
+            d.text((52, yy), str(n + 1), font=_font(18, True), fill=(20, 20, 20, 255), anchor="mm")
+            d.text((84, yy), text, font=_font(19), fill=WHITE + (255,), anchor="lm")
+        d.text((36, h - 40), "Uputstvo nestaje kad podigneš ruku. H ga ponovo prikazuje.",
+               font=_font(16), fill=MUTED + (255,))
+        return Sprite(im)
 
     # ---------- javno ----------
     def toast(self, text, now, seconds=1.8):
@@ -99,123 +214,80 @@ class Ui:
 
     def render(self, frame, *, now, hand, hand_active, level, state, hint,
                lock_progress, buffer_progress, show_help, debug_lines):
-        img = cv2.resize(frame, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_LINEAR)
-        h, w = img.shape[:2]
-        label, color = STATE_STYLE[state]
+        img = cv2.resize(frame, (self.W, self.H), interpolation=cv2.INTER_LINEAR)
+        W, H = self.W, self.H
+        label, color_rgb = STATE_STYLE[state]
+        color = bgr(color_rgb)
 
-        # Blago zatamnjenje gore i dole, da se tekst lepo cita
-        top = np.linspace(0.55, 0.0, 90)[:, None, None]
-        bottom = np.linspace(0.0, 0.6, 120)[:, None, None]
-        img[:90] = (img[:90] * (1 - top)).astype(np.uint8)
-        img[-120:] = (img[-120:] * (1 - bottom)).astype(np.uint8)
+        self._shade_top.blit(img, 0, 0)
+        self._shade_bottom.blit(img, 0, H - 120)
 
         if hand is not None:
-            self._draw_hand(img, hand, 1.5, color if hand_active else MUTED, hand_active)
+            self._draw_hand(img, hand, color if hand_active else bgr(MUTED), hand_active)
 
         # Animirana traka
         if self.shown_level is None:
             self.shown_level = level
         self.shown_level += 0.35 * (level - self.shown_level)
-        self._draw_level(img, self.shown_level, color)
+        lvl = int(round(max(0.0, min(self.shown_level, 100.0))))
+        self._bar_panel.blit(img, *self._bar_panel_xy)
+        self._fill_sprite(lvl).blit(img, self._bar_x0, self._bar_y0)
+        pct = self._cache.get(("pct", lvl), lambda: _text(f"{lvl}%", 22, WHITE, True))
+        cx, cy = self._pct_center
+        pct.blit(img, cx - pct.w // 2, cy - pct.h // 2)
 
-        # Gore levo: naziv
-        self._text("Osvetljenje", (28, 22), 22, WHITE, bold=True)
+        self._title.blit(img, 26, 22)
 
-        # Gore desno: stanje + progres zakljucavanja
-        pill_w = int(self._text_width(label, 20, True)) + 52
-        px1, py0 = w - 24, 18
-        px0 = px1 - pill_w
-        _panel(img, px0, py0, px1, py0 + 40, r=20, alpha=0.7)
-        cv2.circle(img, (px0 + 22, py0 + 20), 7, color, -1, cv2.LINE_AA)
-        self._text(label, (px0 + 38, py0 + 20), 20, WHITE, bold=True, anchor="lm")
+        # Stanje gore desno + progres zakljucavanja
+        pill = self._cache.get(("pill", label), lambda: _pill(label, 20, dot=color_rgb))
+        px0, py0 = W - 24 - pill.w, 18
+        pill.blit(img, px0, py0)
         progress = buffer_progress if state == "BUFFER" else lock_progress
         if state in ("AKTIVNO", "BUFFER") and progress > 0.05:
-            bx0, bx1, by = px0 + 14, px1 - 14, py0 + 48
+            bx0, bx1, by = px0 + 14, px0 + pill.w - 14, py0 + pill.h + 8
             cv2.line(img, (bx0, by), (bx1, by), (90, 90, 90), 4, cv2.LINE_AA)
             cv2.line(img, (bx0, by), (int(bx0 + (bx1 - bx0) * progress), by), color, 4, cv2.LINE_AA)
 
         # Dole: poruka i tasteri
         if hint:
-            tw = self._text_width(hint, 22)
-            _panel(img, int(w / 2 - tw / 2 - 24), h - 104, int(w / 2 + tw / 2 + 24), h - 56,
-                   r=24, alpha=0.65)
-            self._text(hint, (w // 2, h - 80), 22, WHITE, anchor="mm")
-        self._text("P  pauza     H  pomoć     D  detalji     Q  izlaz",
-                   (w // 2, h - 24), 15, MUTED, anchor="mm")
+            sp = self._cache.get(("hint", hint), lambda: _pill(hint, 22, bold=False, height=48, alpha=0.7))
+            sp.blit(img, (W - sp.w) // 2, H - 104)
+        self._keys.blit(img, (W - self._keys.w) // 2, H - 34)
 
-        # Kratka obavestenja (npr. "Zakljucano na 60%")
         if self.toast_text and now < self.toast_until:
-            tw = self._text_width(self.toast_text, 26, True)
-            cx, cy = (w - 120) // 2, h // 2 - 120
-            _panel(img, int(cx - tw / 2 - 30), cy - 32, int(cx + tw / 2 + 30), cy + 32,
-                   r=30, alpha=0.75)
-            self._text(self.toast_text, (cx, cy), 26, WHITE, bold=True, anchor="mm")
+            sp = self._cache.get(("toast", self.toast_text),
+                                 lambda: _pill(self.toast_text, 26, height=64, pad_x=30, alpha=0.8))
+            sp.blit(img, (W - 120 - sp.w) // 2, H // 2 - 152)
 
         if debug_lines:
-            _panel(img, 18, 62, 300, 72 + 24 * len(debug_lines), r=10, alpha=0.6)
-            for i, line in enumerate(debug_lines):
-                self._text(line, (30, 70 + 24 * i), 15, MUTED)
+            y = 66
+            for line in debug_lines:
+                sp = self._cache.get(("dbg", line), lambda: _pill(line, 14, bold=False, height=24,
+                                                                   pad_x=10, alpha=0.7))
+                sp.blit(img, 20, y)
+                y += 27
 
         if show_help:
-            self._draw_help(img)
+            self._help.blit(img, 70, 110)
 
-        return self._flush_text(img)
+        return img
 
-    # ---------- delovi ----------
-    def _draw_level(self, img, level, color):
-        h, w = img.shape[:2]
-        x0, x1 = w - 86, w - 46
-        y0, y1 = 110, h - 150
-        _panel(img, x0 - 22, y0 - 20, x1 + 22, y1 + 92, r=26, alpha=0.55)
-        _rounded_rect(img, x0, y0, x1, y1, 20, (70, 70, 70))
-        fill_y = int(y1 - (y1 - y0) * max(0.0, min(level, 100.0)) / 100.0)
-        if y1 - fill_y > 2:
-            # Toplija i svetlija boja sto je osvetljenje vece
-            dark, bright = (90, 120, 160), (120, 230, 255)
-            bar = np.zeros_like(img[y0:y1 + 1, x0:x1 + 1])
-            for i in range(bar.shape[0]):
-                t = 1 - i / max(bar.shape[0] - 1, 1)
-                bar[i, :] = _mix(dark, bright, t)
-            mask = np.zeros(bar.shape[:2], np.uint8)
-            _rounded_rect(mask, 0, fill_y - y0, x1 - x0, y1 - y0, 20, 255)
-            roi = img[y0:y1 + 1, x0:x1 + 1]
-            roi[mask > 0] = bar[mask > 0]
-        # Ikonica sunca
-        sx, sy = (x0 + x1) // 2, y1 + 34
-        cv2.circle(img, (sx, sy), 8, (120, 230, 255), -1, cv2.LINE_AA)
-        for k in range(8):
-            a = k * np.pi / 4
-            p0 = (int(sx + 12 * np.cos(a)), int(sy + 12 * np.sin(a)))
-            p1 = (int(sx + 17 * np.cos(a)), int(sy + 17 * np.sin(a)))
-            cv2.line(img, p0, p1, (120, 230, 255), 2, cv2.LINE_AA)
-        self._text(f"{int(round(level))}%", (sx, y1 + 70), 22, WHITE, bold=True, anchor="mm")
-
-    def _draw_hand(self, img, hand, scale, color, active):
-        pts = [(int(x * scale), int(y * scale)) for x, y in hand.points]
-        layer = img.copy()
-        for a, b in CONNECTIONS:
-            cv2.line(layer, pts[a], pts[b], (235, 235, 235), 2, cv2.LINE_AA)
-        cv2.addWeighted(layer, 0.35, img, 0.65, 0, dst=img)
+    def _draw_hand(self, img, hand, color, active):
+        pts = [(int(x * SCALE), int(y * SCALE)) for x, y in hand.points]
+        H, W = img.shape[:2]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        x0, y0 = max(min(xs) - 16, 0), max(min(ys) - 16, 0)
+        x1, y1 = min(max(xs) + 16, W), min(max(ys) + 16, H)
+        if x1 > x0 and y1 > y0:
+            # Skelet poluprovidno, ali samo u okviru sake (brze nego ceo kadar)
+            roi = img[y0:y1, x0:x1]
+            layer = roi.copy()
+            for a, b in CONNECTIONS:
+                cv2.line(layer, (pts[a][0] - x0, pts[a][1] - y0), (pts[b][0] - x0, pts[b][1] - y0),
+                         (235, 235, 235), 2, cv2.LINE_AA)
+            cv2.addWeighted(layer, 0.35, roi, 0.65, 0, dst=roi)
         t, i = pts[THUMB_TIP], pts[INDEX_TIP]
         cv2.line(img, t, i, color, 4 if active else 2, cv2.LINE_AA)
         for p in (t, i):
             cv2.circle(img, p, 11, color, -1, cv2.LINE_AA)
-            cv2.circle(img, p, 11, WHITE, 2, cv2.LINE_AA)
-
-    def _draw_help(self, img):
-        h, w = img.shape[:2]
-        x0, y0, x1, y1 = 70, 110, w - 170, 110 + 360
-        _panel(img, x0, y0, x1, y1, r=22, alpha=0.82)
-        self._text("Kako se koristi", (x0 + 36, y0 + 32), 28, WHITE, bold=True)
-        steps = [
-            ("1", "Podigni ruku ispred kamere, prsti okrenuti ka kameri."),
-            ("2", "Raširi palac i kažiprst za svetlije, spoji ih za tamnije."),
-            ("3", "Drži prste mirno pola sekunde i osvetljenje se zaključa."),
-            ("4", "Spusti ruku. Kad poželiš promenu, samo pomeri prste."),
-        ]
-        for n, (num, text) in enumerate(steps):
-            yy = y0 + 100 + n * 56
-            cv2.circle(img, (x0 + 52, yy), 17, (120, 205, 90), -1, cv2.LINE_AA)
-            self._text(num, (x0 + 52, yy), 18, (20, 20, 20), bold=True, anchor="mm")
-            self._text(text, (x0 + 84, yy), 19, WHITE, anchor="lm")
-        self._text("Uputstvo nestaje kad podigneš ruku. H ga ponovo prikazuje.", (x0 + 36, y1 - 40), 16, MUTED)
+            cv2.circle(img, p, 11, (255, 255, 255), 2, cv2.LINE_AA)
