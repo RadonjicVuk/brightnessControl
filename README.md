@@ -6,13 +6,13 @@ Menja osvetljenje ekrana laptopa (Windows) pokretom ruke preko kamere i MediaPip
 - Palac i kažiprst **potpuno razdvojeni** → 100%
 - Između ide postepeno. Rastojanje se deli sa veličinom šake, pa ne zavisi od udaljenosti od kamere.
 - Gledaju se samo palac i kažiprst; ostali prsti mogu biti kako god.
-- Kontrola radi samo kad je **dlan okrenut ka kameri** (`PALM_FACING_MIN`). Bočno okrenuta ruka ili nadlanica se ignorišu.
+- Kontrola radi samo kad su **vrhovi palca i kažiprsta upereni ka kameri** (`FINGER_POINTING_MIN`). Prsti upereni gore ili u stranu se ignorišu.
 - Protiv lažnih detekcija (npr. uvo): viši prag pouzdanosti, provera leva/desna šaka, minimalna veličina i šaka mora da prođe provere nekoliko frejmova zaredom (`STABLE_FRAMES`).
 
 ## Zaključavanje
 
 - Kad palac i kažiprst **miruju 0.5 s**, osvetljenje se **ZAKLJUČAVA** (traka gore desno pokazuje napredak).
-- Zatim ide **BUFFER 0.3 s**: ništa ne menja osvetljenje, da stigneš da spustiš ruku.
+- Zatim ide **BUFFER 1 s**: ništa ne menja osvetljenje, da stigneš da spustiš ruku.
 - Ruka van kadra → ostaje zaključano.
 - Ako posle buffera pomeriš prste (ruka i dalje u kadru, ili se ponovo pojavi), kontrola se otključava → **AKTIVNO**.
 - **P** = ručna pauza, **Q** ili **Esc** zatvara program.

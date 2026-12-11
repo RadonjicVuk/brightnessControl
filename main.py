@@ -29,8 +29,8 @@ def check_hand(hand):
         return "Nije sigurno da je saka"
     if hand.hand_size < config.MIN_HAND_SIZE_PX:
         return "Saka je predaleko"
-    if hand.palm_facing < config.PALM_FACING_MIN:
-        return "Okreni dlan ka kameri"
+    if hand.pointing < config.FINGER_POINTING_MIN:
+        return "Uperi prste ka kameri"
     return None
 
 
@@ -121,11 +121,11 @@ def main():
                 elif hand is None:
                     status = "Ruka nije pronadjena"
                 elif reject:
-                    status = f"{reject} (dlan: {hand.palm_facing:.2f})"
+                    status = f"{reject} (ka kameri: {hand.pointing:.2f})"
                 elif not valid:
                     status = "Proveravam saku..."
                 else:
-                    status = f"Odnos prstiju: {ratio:.2f}  Dlan: {hand.palm_facing:.2f}"
+                    status = f"Odnos prstiju: {ratio:.2f}  Prsti ka kameri: {hand.pointing:.2f}"
 
             if can_change:
                 target = ratio_to_brightness(ratio)

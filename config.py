@@ -21,10 +21,11 @@ MIN_HANDEDNESS_SCORE = 0.8   # koliko je model siguran da je leva/desna saka
 MIN_HAND_SIZE_PX = 40        # zglob -> koren srednjeg prsta; manje = premalo/predaleko
 STABLE_FRAMES = 4            # saka mora da prodje provere ovoliko frejmova zaredom
 
-# Dlan ka kameri: 1 = pravo ka kameri, 0 = bocno. Ispod ovoga kontrola ne radi.
-PALM_FACING_MIN = 0.35
-# Ako kontrola radi samo kad je NADLANICA ka kameri, stavi True
-INVERT_PALM_CHECK = False
+# Vrhovi palca i kaziprsta ka kameri: 1 = pravo u kameru, 0 = paralelno ekranu.
+# Ispod ovoga kontrola ne radi. Manje = blaza provera.
+FINGER_POINTING_MIN = 0.4
+# Ako kontrola radi samo kad su prsti upereni OD kamere, stavi True
+INVERT_POINTING_CHECK = False
 
 # Mapiranje rastojanja palac-kaziprst u osvetljenje.
 # Rastojanje se deli sa velicinom sake (zglob -> koren srednjeg prsta),
@@ -40,7 +41,7 @@ MIN_STEP = 2
 # Zakljucavanje: ako palac i kaziprst miruju ovoliko sekundi, osvetljenje se zakljucava
 LOCK_HOLD_SECONDS = 0.5
 # Posle zakljucavanja: ovoliko sekundi nista ne menja osvetljenje (vreme da spustis ruku)
-LOCK_BUFFER_SECONDS = 0.3
+LOCK_BUFFER_SECONDS = 1.0
 # "Mirovanje" = odnos prstiju se ne menja vise od ovoga (odnos je rastojanje / velicina sake)
 STILL_TOLERANCE = 0.05
 # Koliko mora da se promeni odnos prstiju da bi se zakljucano otkljucalo
