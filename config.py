@@ -23,6 +23,10 @@ POSE_MODEL_URL = (
 )
 CROP_SIZE = 320     # isecak oko ruke se uvecava na ovu velicinu (px)
 CROP_SCALE = 1.0    # vece = siri isecak oko zgloba
+CROP_MARGIN = 2.2   # isecak koji prati saku = velicina sake x ovo
+CROP_SMOOTHING = 0.4  # 0..1, manje = isecak se mirnije pomera
+FAR_HOLD_SECONDS = 1.5  # rezim za daljinu ostaje ukljucen ovoliko posle gubitka sake
+FAR_EXIT_HAND_PX = 70   # saka veca od ovoga (px) -> nazad na ceo kadar
 
 # Nize = radi sa vece daljine, vise = manje laznih detekcija (npr. uvo).
 # Lazne detekcije dodatno filtriraju STABLE_FRAMES i provera prstiju ka kameri.
