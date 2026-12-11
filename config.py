@@ -44,8 +44,9 @@ LOCK_HOLD_SECONDS = 0.5
 # menja osvetljenje. Ako pokret traje i posle toga -> otkljucava se.
 LOCK_BUFFER_SECONDS = 0.3
 # Ako ruka nestane tokom buffera ili se prsti vrate na zakljucanu vrednost -> ostaje zakljucano
-# "Mirovanje" = odnos prstiju se ne menja vise od ovoga (odnos je rastojanje / velicina sake)
-STILL_TOLERANCE = 0.03
+# "Mirovanje" = raspon odnosa prstiju (najveci - najmanji) tokom LOCK_HOLD_SECONDS
+# nije veci od ovoga. Vece = lakse se zakljucava (vise "lufta").
+STILL_TOLERANCE = 0.07
 # Koliko mora da se promeni odnos prstiju (ukupno, od zakljucane vrednosti) da bi
 # se pokrenuo buffer / otkljucalo. Brzina pokreta nije bitna, i spor pokret se racuna.
 UNLOCK_TOLERANCE = 0.08

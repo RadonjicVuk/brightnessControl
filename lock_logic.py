@@ -9,6 +9,8 @@ Stanja:
                     (to je bilo samo spustanje ruke)
                   * prsti i dalje pomereni posle buffera -> AKTIVNO
 """
+from collections import deque
+
 import config
 
 ACTIVE = "AKTIVNO"
@@ -19,8 +21,8 @@ LOCKED = "ZAKLJUCANO"
 class LockController:
     def __init__(self):
         self.state = ACTIVE
-        self._still_ref = None     # odnos prstiju od kog se meri mirovanje (AKTIVNO)
-        self._still_start = None
+        self._history = deque()    # (vreme, odnos) za merenje mirovanja (AKTIVNO)
+        self._still_start = None   # od kad su prsti mirni (u okviru tolerancije)
         self._unlock_ref = None    # odnos prstiju u zakljucanom stanju
         self._buffer_start = None
 
@@ -39,12 +41,25 @@ class LockController:
     # --- AKTIVNO ---
     def _update_active(self, ratio, now):
         if ratio is None:
-            self._still_ref = self._still_start = None
+            self._history.clear()
+            self._still_start = None
             return False
-        if self._still_ref is None or abs(ratio - self._still_ref) > config.STILL_TOLERANCE:
-            self._still_ref, self._still_start = ratio, now
-        elif now - self._still_start >= config.LOCK_HOLD_SECONDS:
-            self._lock(ratio)
+        self._history.append((now, ratio))
+        while self._history and now - self._history[0][0] > 2 * config.LOCK_HOLD_SECONDS:
+            self._history.popleft()
+
+        # Mirovanje = raspon (najveci - najmanji odnos) u poslednjem periodu je mali.
+        # Tako sitno drhtanje ne ponistava napredak, samo stvaran pokret.
+        lo = hi = ratio
+        start, total, n = now, 0.0, 0
+        for t, r in reversed(self._history):
+            lo, hi = min(lo, r), max(hi, r)
+            if hi - lo > config.STILL_TOLERANCE:
+                break
+            start, total, n = t, total + r, n + 1
+        self._still_start = start
+        if now - start >= config.LOCK_HOLD_SECONDS:
+            self._lock(total / n)  # zakljucaj na prosek mirnog perioda
             return False
         return True
 
@@ -71,7 +86,9 @@ class LockController:
         # pa se racuna i mali/spor pokret.
         if abs(ratio - self._unlock_ref) > config.UNLOCK_TOLERANCE:
             self.state = ACTIVE
-            self._still_ref, self._still_start = ratio, now
+            self._history.clear()
+            self._history.append((now, ratio))
+            self._still_start = now
             return True
         # Prsti su se vratili na zakljucanu vrednost: ostaje zakljucano
         self.state = LOCKED
@@ -81,7 +98,8 @@ class LockController:
     def _lock(self, ratio):
         self.state = LOCKED
         self._unlock_ref = ratio
-        self._still_ref = self._still_start = None
+        self._history.clear()
+        self._still_start = None
         self._buffer_start = None
 
     # --- prikaz ---

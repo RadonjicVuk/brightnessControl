@@ -35,7 +35,7 @@ Na ekranu uvek piše šta treba da uradiš, a gore desno je stanje: **Aktivno**,
 - Gledaju se samo palac i kažiprst. Rastojanje se deli sa veličinom šake, pa ne zavisi od udaljenosti.
 - Kontrola radi samo kad su vrhovi palca i kažiprsta upereni ka kameri (`FINGER_POINTING_MIN`).
 - Protiv lažnih detekcija (npr. uvo): viši prag pouzdanosti, provera leva/desna šaka, minimalna veličina, i šaka mora da prođe provere nekoliko frejmova zaredom (`STABLE_FRAMES`).
-- Zaključavanje: prsti mirni 0.5 s → zaključano. Kad je zaključano, prvi pokret pokreće buffer od 0.3 s bez promena. Ako ruka nestane ili se prsti vrate, ostaje zaključano; ako su i posle buffera pomereni, otključava se. Računaju se i mali i spori pokreti (`UNLOCK_TOLERANCE`).
+- Zaključavanje: prsti mirni 0.5 s (dozvoljeno sitno drhtanje, `STILL_TOLERANCE`) → zaključano. Kad je zaključano, prvi pokret pokreće buffer od 0.3 s bez promena. Ako ruka nestane ili se prsti vrate, ostaje zaključano; ako su i posle buffera pomereni, otključava se. Računaju se i mali i spori pokreti (`UNLOCK_TOLERANCE`).
 
 Sva podešavanja su u `config.py` (`RATIO_CLOSED`/`RATIO_OPEN`, `SMOOTHING`, `LOCK_HOLD_SECONDS`, `LOCK_BUFFER_SECONDS`, `STILL_TOLERANCE`, `UNLOCK_TOLERANCE`, `CAMERA_INDEX`...). Vrednosti za podešavanje vidiš pritiskom na **D**.
 
