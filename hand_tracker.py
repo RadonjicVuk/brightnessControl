@@ -42,6 +42,7 @@ class HandState:
         self.world = world    # lista (x, y, z) u metrima, 21 tacka
         self.handedness = handedness          # "Left" ili "Right"
         self.handedness_score = handedness_score
+        self.far = False  # nadjena u rezimu za daljinu (isecak)
 
     def _dist(self, a, b):
         (x1, y1), (x2, y2) = self.points[a], self.points[b]
@@ -215,7 +216,10 @@ class HandTracker:
         crop = cv2.resize(crop, (config.CROP_SIZE, config.CROP_SIZE),
                           interpolation=cv2.INTER_CUBIC)
         result = self._hand_crop.detect(_to_mp_image(crop))
-        return _to_state(result, lambda x, y: (x0 + x * side, y0 + y * side))
+        state = _to_state(result, lambda x, y: (x0 + x * side, y0 + y * side))
+        if state is not None:
+            state.far = True
+        return state
 
     def _acquire_by_pose(self, frame_bgr, timestamp_ms):
         """Nadji telo, pa probaj saku oko svakog vidljivog zgloba (visa ruka prva)."""
@@ -234,21 +238,24 @@ class HandTracker:
 
         candidates = []
         for ids in POSE_HANDS:
-            vis = min(getattr(lm[i], "visibility", 1.0) or 0.0 for i in ids)
-            if vis < 0.3:
+            wrist_vis = getattr(lm[ids[0]], "visibility", 1.0) or 0.0
+            if wrist_vis < 0.2:
                 continue
             pts = [px(i) for i in ids]
-            cx = sum(p[0] for p in pts) / len(pts)
-            cy = sum(p[1] for p in pts) / len(pts)
+            # Centar: tacke prstiju iz Pose modela (malo dalje od zgloba, gde je saka)
+            cx = sum(p[0] for p in pts[1:]) / 3
+            cy = sum(p[1] for p in pts[1:]) / 3
             reach = max(math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) for p in pts[1:])
-            side = max(config.CROP_SCALE * max(shoulder * 0.5, reach * 2.5), 48)
-            candidates.append((cy, cx, side))
+            # Detektor dlana trazi saku sa okolinom: isecak mora biti bar ~3x veci od sake
+            base = config.CROP_SCALE * max(shoulder * 0.9, reach * 5, 96)
+            candidates.append((cy, cx, base))
         candidates.sort()  # visa ruka (manji y) prva
 
-        for cy, cx, side in candidates:
-            state = self._detect_in_crop(frame_bgr, cx, cy, side)
-            if state is not None:
-                return state
+        for scale in (1.0, 1.7):
+            for cy, cx, base in candidates:
+                state = self._detect_in_crop(frame_bgr, cx, cy, base * scale)
+                if state is not None:
+                    return state
         return None
 
     def close(self):

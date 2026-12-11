@@ -2,8 +2,9 @@
 
 Prsti spojeni = 0%, potpuno razdvojeni = 100%.
 Prsti miruju 0.5 s = osvetljenje se zakljucava; pomeranje prstiju otkljucava.
-Tasteri: P = rucna pauza, Q ili Esc = izlaz.
+Tasteri: P = rucna pauza, S = sacuvaj kadar (za proveru), Q ili Esc = izlaz.
 """
+import os
 import time
 
 import cv2
@@ -29,7 +30,8 @@ def check_hand(hand):
         return "Nije sigurno da je saka"
     if hand.hand_size < config.MIN_HAND_SIZE_PX:
         return "Saka je predaleko"
-    if hand.pointing < config.FINGER_POINTING_MIN:
+    min_pointing = config.FAR_POINTING_MIN if hand.far else config.FINGER_POINTING_MIN
+    if hand.pointing < min_pointing:
         return "Uperi prste ka kameri"
     return None
 
@@ -99,6 +101,7 @@ def main():
                 break
             if config.MIRROR:
                 frame = cv2.flip(frame, 1)
+            raw = frame.copy()  # za taster S (snimak bez crteza)
 
             now = time.monotonic()
             ts = max(int((now - start) * 1000), last_ts + 1)  # MediaPipe trazi rastuce vreme
@@ -162,6 +165,11 @@ def main():
                 break
             if key == ord("p"):
                 paused = not paused
+            if key == ord("s"):
+                os.makedirs("snimci", exist_ok=True)
+                path = os.path.join("snimci", time.strftime("kadar_%H%M%S.png"))
+                cv2.imwrite(path, raw)
+                print("Sacuvan", path)
             if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
     finally:
