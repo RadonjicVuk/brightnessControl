@@ -11,11 +11,13 @@ import screen_brightness_control as sbc
 class BrightnessController:
     def __init__(self, min_step: int = 2):
         self.min_step = min_step
+        self.available = True
         try:
             self.current = int(sbc.get_brightness(display=0)[0])
         except Exception as exc:  # npr. eksterni monitor bez podrske
             print(f"[upozorenje] Ne mogu da procitam osvetljenje: {exc}")
             self.current = 50
+            self.available = False
         self._target = None
         self._cond = threading.Condition()
         self._running = True

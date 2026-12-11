@@ -2,35 +2,46 @@
 
 Prsti spojeni = 0%, potpuno razdvojeni = 100%.
 Prsti miruju 0.5 s = osvetljenje se zakljucava; pomeranje prstiju otkljucava.
-Tasteri: P = rucna pauza, Q ili Esc = izlaz.
+Tasteri: P = pauza, H = uputstvo, D = detalji, Q ili Esc = izlaz.
 """
+import os
+
+os.environ.setdefault("GLOG_minloglevel", "2")       # utisaj MediaPipe poruke
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+os.chdir(os.path.dirname(os.path.abspath(__file__)))  # radi i na dupli klik
+
+import ctypes
 import time
+import traceback
 
 import cv2
 import numpy as np
 
 import config
 from brightness import BrightnessController
-from hand_tracker import HandTracker, draw_hand
+from hand_tracker import HandTracker
 from lock_logic import ACTIVE, BUFFER, LOCKED, LockController
+from ui import Ui
 
-WINDOW = "Brightness Control"
-STATE_COLORS = {
-    ACTIVE: (0, 220, 0),
-    BUFFER: (0, 200, 255),
-    LOCKED: (0, 140, 255),
-    "PAUZA": (160, 160, 160),
-}
+WINDOW = "Kontrola osvetljenja"
+
+
+def show_error(title, text):
+    """Windows prozorce sa porukom (vidi se i kad nema konzole)."""
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)
+    except Exception:
+        print(f"{title}: {text}")
 
 
 def check_hand(hand):
-    """Vraca None ako je saka u redu, inace poruku zasto se ne koristi."""
+    """Vraca None ako je saka u redu, inace poruku za korisnika."""
     if hand.handedness_score < config.MIN_HANDEDNESS_SCORE:
-        return "Nije sigurno da je saka"
+        return "Drži ruku mirno da je prepoznam"
     if hand.hand_size < config.MIN_HAND_SIZE_PX:
-        return "Saka je predaleko"
+        return "Približi ruku kameri"
     if hand.pointing < config.FINGER_POINTING_MIN:
-        return "Uperi prste ka kameri"
+        return "Okreni prste ka kameri"
     return None
 
 
@@ -38,62 +49,65 @@ def ratio_to_brightness(ratio: float) -> float:
     return float(np.interp(ratio, [config.RATIO_CLOSED, config.RATIO_OPEN], [0, 100]))
 
 
-def draw_overlay(frame, level, applied, label, status, fps, lock_progress, buffer_progress):
-    h, w = frame.shape[:2]
-    color = STATE_COLORS[label]
-
-    # Traka osvetljenja
-    x0, y0, x1, y1 = 20, 80, 50, h - 60
-    cv2.rectangle(frame, (x0, y0), (x1, y1), (255, 255, 255), 2)
-    fill_y = int(np.interp(level, [0, 100], [y1, y0]))
-    cv2.rectangle(frame, (x0 + 2, fill_y), (x1 - 2, y1 - 2), color, -1)
-    cv2.putText(frame, f"{int(round(level))}%", (x0 - 5, y1 + 30),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-
-    cv2.putText(frame, f"Ekran: {applied}%", (70, 40),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-    cv2.putText(frame, label, (w - 210, 40),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
-    cv2.putText(frame, status, (70, h - 20),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (230, 230, 230), 1)
-    cv2.putText(frame, f"FPS {fps:.0f}", (w - 110, h - 20),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (230, 230, 230), 1)
-
-    # Progres do zakljucavanja / bafera: traka ispod natpisa stanja
-    px0, py0, px1, py1 = w - 210, 55, w - 20, 65
-    progress = buffer_progress if label == BUFFER else lock_progress
-    if label in (ACTIVE, BUFFER) and progress > 0:
-        cv2.rectangle(frame, (px0, py0), (px1, py1), (255, 255, 255), 1)
-        cv2.rectangle(frame, (px0 + 1, py0 + 1),
-                      (px0 + 1 + int((px1 - px0 - 2) * progress), py1 - 1), color, -1)
-
-
-def main():
+def open_camera():
     cap = cv2.VideoCapture(config.CAMERA_INDEX, cv2.CAP_DSHOW)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
-    if not cap.isOpened():
-        raise SystemExit("Ne mogu da otvorim kameru. Proveri CAMERA_INDEX u config.py.")
+    if cap.isOpened():
+        ok, _ = cap.read()
+        if ok:
+            return cap
+    cap.release()
+    return None
+
+
+def main():
+    cap = open_camera()
+    if cap is None:
+        show_error("Kamera nije dostupna",
+                   "Ne mogu da uključim kameru.\n\n"
+                   "• Zatvori programe koji je možda koriste (Zoom, Teams, Discord...)\n"
+                   "• Proveri da je kamera dozvoljena: Podešavanja > Privatnost > Kamera\n"
+                   "• Ako laptop ima poklopac preko kamere, skloni ga\n\n"
+                   "Zatim ponovo pokreni program.")
+        return
+
+    screen = BrightnessController(min_step=config.MIN_STEP)
+    if not screen.available:
+        show_error("Osvetljenje nije podržano",
+                   "Ne mogu da menjam osvetljenje ovog ekrana.\n\n"
+                   "Program radi sa ekranom laptopa. Spoljni monitori često ne "
+                   "dozvoljavaju menjanje osvetljenja iz programa.")
+        cap.release()
+        screen.stop()
+        return
 
     tracker = HandTracker()
-    screen = BrightnessController(min_step=config.MIN_STEP)
     lock = LockController()
+    ui = Ui()
+
+    cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(WINDOW, 960, 720)
 
     smoothed = float(screen.current)
     paused = False
+    show_help = True
+    show_debug = False
     stable_count = 0
     ratio_f = None
+    prev_state = lock.state
     start = time.monotonic()
     last_ts = -1
     prev_t = time.monotonic()
     fps = 0.0
 
-    print("Pokrenuto. Q/Esc = izlaz, P = pauza. Prsti mirni 0.5 s = zakljucavanje.")
     try:
         while True:
             ok, frame = cap.read()
             if not ok:
-                print("Kamera ne vraca sliku.")
+                show_error("Kamera je prestala da radi",
+                           "Kamera više ne šalje sliku. Možda ju je preuzeo drugi program.\n"
+                           "Ponovo pokreni Kontrolu osvetljenja.")
                 break
             if config.MIRROR:
                 frame = cv2.flip(frame, 1)
@@ -114,46 +128,74 @@ def main():
                 ratio_f = None
             ratio = ratio_f
 
+            if valid and show_help:
+                show_help = False  # ruka je tu, skloni uputstvo
+
             if paused:
-                label = "PAUZA"
-                status = "Rucna pauza (P za nastavak)"
+                state = "PAUZA"
                 can_change = False
+                hint = "Pauza. Pritisni P za nastavak."
             else:
                 can_change = lock.update(ratio, now)
-                label = lock.state
-                if lock.state == BUFFER:
-                    status = "Pokret posle zakljucavanja - proveravam..."
-                elif lock.state == LOCKED:
-                    status = "Zakljucano - pomeri prste za otkljucavanje"
+                state = lock.state
+                if state == LOCKED:
+                    hint = f"Zaključano na {int(round(smoothed))}%. Pomeri prste za promenu."
+                elif state == BUFFER:
+                    hint = "Nastavi da pomeraš prste za promenu"
                 elif hand is None:
-                    status = "Ruka nije pronadjena"
+                    hint = "Podigni ruku ispred kamere"
                 elif reject:
-                    status = f"{reject} (ka kameri: {hand.pointing:.2f})"
+                    hint = reject
                 elif not valid:
-                    status = "Proveravam saku..."
+                    hint = "Prepoznajem ruku…"
+                elif lock.progress(now) > 0.3:
+                    hint = "Drži mirno da zaključaš"
                 else:
-                    status = f"Odnos prstiju: {ratio:.2f}  Prsti ka kameri: {hand.pointing:.2f}"
+                    hint = "Raširi ili spoji palac i kažiprst"
+
+                if state != prev_state:
+                    if state == LOCKED and prev_state == ACTIVE:
+                        ui.toast(f"Zaključano na {int(round(smoothed))}%", now)
+                    elif state == ACTIVE and prev_state == BUFFER:
+                        ui.toast("Otključano", now, seconds=1.0)
+                    prev_state = state
 
             if can_change:
                 target = ratio_to_brightness(ratio)
                 smoothed += config.SMOOTHING * (target - smoothed)
                 screen.request(smoothed)
 
-            if hand is not None:
-                draw_hand(frame, hand, active=(label == ACTIVE and valid))
-
             fps = 0.9 * fps + 0.1 * (1.0 / max(now - prev_t, 1e-6))
             prev_t = now
 
-            draw_overlay(frame, smoothed, screen.current, label, status, fps,
-                         lock.progress(now), lock.buffer_progress(now))
-            cv2.imshow(WINDOW, frame)
+            debug_lines = None
+            if show_debug:
+                debug_lines = [
+                    f"FPS: {fps:.0f}",
+                    f"Ekran: {screen.current}%",
+                    f"Odnos prstiju: {ratio:.2f}" if ratio is not None else "Odnos prstiju: -",
+                    f"Prsti ka kameri: {hand.pointing:.2f}" if hand else "Prsti ka kameri: -",
+                    f"Stanje: {state}",
+                ]
+
+            view = ui.render(
+                frame, now=now, hand=hand, hand_active=(state == ACTIVE and valid),
+                level=smoothed, state=state, hint=hint,
+                lock_progress=lock.progress(now), buffer_progress=lock.buffer_progress(now),
+                show_help=show_help, debug_lines=debug_lines,
+            )
+            cv2.imshow(WINDOW, view)
 
             key = cv2.waitKey(1) & 0xFF
-            if key in (ord("q"), 27):
+            if key in (ord("q"), ord("Q"), 27):
                 break
-            if key == ord("p"):
+            if key in (ord("p"), ord("P")):
                 paused = not paused
+                ui.toast("Pauza" if paused else "Nastavljeno", now, seconds=1.0)
+            if key in (ord("h"), ord("H")):
+                show_help = not show_help
+            if key in (ord("d"), ord("D")):
+                show_debug = not show_debug
             if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
     finally:
@@ -164,4 +206,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        with open("greska.log", "w", encoding="utf-8") as f:
+            f.write(traceback.format_exc())
+        show_error("Greška", "Došlo je do neočekivane greške.\n"
+                   "Detalji su sačuvani u fajlu greska.log u folderu programa.")
