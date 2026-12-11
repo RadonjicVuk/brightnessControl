@@ -135,90 +135,21 @@ class HandTracker:
                 min_tracking_confidence=0.5,
             )
             self._pose = vision.PoseLandmarker.create_from_options(pose_opts)
-        self.last_crop = None    # (x0, y0, side) isecka koji se prikazuje
+        self.last_crop = None  # (x0, y0, side) poslednjeg isecka, za prikaz
         self.body_found = False  # Pose je nasao telo (za poruku na ekranu)
-        # Rezim za daljinu: kad se jednom ukljuci, isecak prati saku i ostaje
-        # ukljucen, umesto da se svaki frejm prebacuje celi kadar <-> isecak.
-        self.far_active = False
-        self._crop = None        # (cx, cy, side) ublazen polozaj isecka
-        self._far_last_ok = 0.0
-        self._far_since = 0.0
 
     def process(self, frame_bgr, timestamp_ms: int):
         """Vraca HandState ili None ako saka nije pronadjena."""
         h, w = frame_bgr.shape[:2]
-        now = timestamp_ms / 1000.0
+        self.last_crop = None
         self.body_found = False
-
-        if not self.far_active:
-            self.last_crop = None
-            result = self._hand_full.detect_for_video(_to_mp_image(frame_bgr), timestamp_ms)
-            state = _to_state(result, lambda x, y: (x * w, y * h))
-            if state is not None or self._pose is None:
-                return state
-            state = self._acquire_by_pose(frame_bgr, timestamp_ms)
-            if state is not None:
-                self.far_active = True
-                self._far_since = now
-                self._crop = None
-                self._track(state, w, h, now)
+        result = self._hand_full.detect_for_video(_to_mp_image(frame_bgr), timestamp_ms)
+        state = _to_state(result, lambda x, y: (x * w, y * h))
+        if state is not None or self._pose is None:
             return state
+        return self._process_far(frame_bgr, timestamp_ms)
 
-        # --- rezim za daljinu je aktivan ---
-        state = self._detect_in_crop(frame_bgr, *self._crop)
-        if state is None:
-            # Izgubljena u isecku: probaj da je nadjes preko tela
-            state = self._acquire_by_pose(frame_bgr, timestamp_ms)
-        if state is not None:
-            self._track(state, w, h, now)
-            if (state.hand_size > config.FAR_EXIT_HAND_PX
-                    and now - self._far_since > config.FAR_HOLD_SECONDS):
-                # Saka je dovoljno velika: nazad na ceo kadar
-                self.far_active = False
-                self._crop = None
-            return state
-        if now - self._far_last_ok > config.FAR_HOLD_SECONDS:
-            self.far_active = False
-            self._crop = None
-            self.last_crop = None
-        return None
-
-    def _track(self, state, w, h, now):
-        """Pomeri isecak na saku, ublazeno da ne skace."""
-        xs = [p[0] for p in state.points]
-        ys = [p[1] for p in state.points]
-        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-        side = max(max(xs) - min(xs), max(ys) - min(ys)) * config.CROP_MARGIN
-        side = min(max(side, 96), w, h)
-        if self._crop is None:
-            self._crop = (cx, cy, side)
-        else:
-            a = config.CROP_SMOOTHING
-            ox, oy, os_ = self._crop
-            self._crop = (ox + a * (cx - ox), oy + a * (cy - oy), os_ + a * (side - os_))
-        self._far_last_ok = now
-        self.last_crop = self._crop_box(*self._crop, w, h)
-
-    @staticmethod
-    def _crop_box(cx, cy, side, w, h):
-        side = int(min(side, w, h))
-        x0 = int(min(max(cx - side / 2, 0), w - side))
-        y0 = int(min(max(cy - side / 2, 0), h - side))
-        return x0, y0, side
-
-    def _detect_in_crop(self, frame_bgr, cx, cy, side):
-        h, w = frame_bgr.shape[:2]
-        x0, y0, side = self._crop_box(cx, cy, side, w, h)
-        crop = frame_bgr[y0:y0 + side, x0:x0 + side]
-        if crop.size == 0:
-            return None
-        crop = cv2.resize(crop, (config.CROP_SIZE, config.CROP_SIZE),
-                          interpolation=cv2.INTER_CUBIC)
-        result = self._hand_crop.detect(_to_mp_image(crop))
-        return _to_state(result, lambda x, y: (x0 + x * side, y0 + y * side))
-
-    def _acquire_by_pose(self, frame_bgr, timestamp_ms):
-        """Nadji telo, pa probaj saku oko svakog vidljivog zgloba (visa ruka prva)."""
+    def _process_far(self, frame_bgr, timestamp_ms):
         h, w = frame_bgr.shape[:2]
         pose = self._pose.detect_for_video(_to_mp_image(frame_bgr), timestamp_ms)
         if not pose.pose_landmarks:
@@ -246,8 +177,18 @@ class HandTracker:
         candidates.sort()  # visa ruka (manji y) prva
 
         for cy, cx, side in candidates:
-            state = self._detect_in_crop(frame_bgr, cx, cy, side)
+            side = int(min(side, w, h))
+            x0 = int(min(max(cx - side / 2, 0), w - side))
+            y0 = int(min(max(cy - side / 2, 0), h - side))
+            crop = frame_bgr[y0:y0 + side, x0:x0 + side]
+            if crop.size == 0:
+                continue
+            crop = cv2.resize(crop, (config.CROP_SIZE, config.CROP_SIZE),
+                              interpolation=cv2.INTER_CUBIC)
+            result = self._hand_crop.detect(_to_mp_image(crop))
+            state = _to_state(result, lambda x, y, x0=x0, y0=y0, s=side: (x0 + x * s, y0 + y * s))
             if state is not None:
+                self.last_crop = (x0, y0, side)
                 return state
         return None
 
