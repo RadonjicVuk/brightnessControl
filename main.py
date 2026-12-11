@@ -70,6 +70,8 @@ def draw_overlay(frame, level, applied, label, status, fps, lock_progress, buffe
 
 def main():
     cap = cv2.VideoCapture(config.CAMERA_INDEX, cv2.CAP_DSHOW)
+    # MJPG omogucava vecu rezoluciju bez pada FPS-a na vecini web kamera
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
     if not cap.isOpened():
@@ -82,6 +84,7 @@ def main():
     smoothed = float(screen.current)
     paused = False
     stable_count = 0
+    ratio_f = None
     start = time.monotonic()
     last_ts = -1
     prev_t = time.monotonic()
@@ -105,7 +108,13 @@ def main():
             stable_count = stable_count + 1 if (hand and reject is None) else 0
             valid = stable_count >= config.STABLE_FRAMES
             # Nevazeca saka se tretira kao da ruke nema (zakljucano ostaje zakljucano)
-            ratio = hand.pinch_ratio if valid else None
+            if valid:
+                raw = hand.pinch_ratio
+                # Filter protiv treperenja (vazno kad je ruka daleko i mala u slici)
+                ratio_f = raw if ratio_f is None else ratio_f + config.RATIO_FILTER * (raw - ratio_f)
+            else:
+                ratio_f = None
+            ratio = ratio_f
 
             if paused:
                 label = "PAUZA"

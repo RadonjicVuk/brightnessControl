@@ -7,17 +7,18 @@ Menja osvetljenje ekrana laptopa (Windows) pokretom ruke preko kamere i MediaPip
 - Između ide postepeno. Rastojanje se deli sa veličinom šake, pa ne zavisi od udaljenosti od kamere.
 - Gledaju se samo palac i kažiprst; ostali prsti mogu biti kako god.
 - Kontrola radi samo kad su **vrhovi palca i kažiprsta upereni ka kameri** (`FINGER_POINTING_MIN`). Prsti upereni gore ili u stranu se ignorišu.
-- Protiv lažnih detekcija (npr. uvo): viši prag pouzdanosti, provera leva/desna šaka, minimalna veličina i šaka mora da prođe provere nekoliko frejmova zaredom (`STABLE_FRAMES`).
+- Protiv lažnih detekcija (npr. uvo): provera leva/desna šaka, prsti ka kameri i šaka mora da prođe provere nekoliko frejmova zaredom (`STABLE_FRAMES`).
+- Radi i sa veće daljine: kamera je na 1280x720, a minimalna veličina šake je isključena (`MIN_HAND_SIZE_PX = 0`).
 
 ## Zaključavanje
 
 - Kad palac i kažiprst **miruju 0.5 s**, osvetljenje se odmah **ZAKLJUČAVA** (traka gore desno pokazuje napredak).
 - Kad je zaključano, prvi pokret prstiju pokreće **BUFFER 0.3 s**: tada se osvetljenje ne menja.
-  - Ako ruka nestane ili se smiri u tom periodu → ostaje zaključano (to je bilo samo spuštanje ruke).
-  - Ako pokret traje i posle 0.3 s → otključava se → **AKTIVNO**.
+  - Ako ruka nestane u tom periodu ili se prsti vrate na zaključanu vrednost → ostaje zaključano (to je bilo samo spuštanje ruke).
+  - Ako su posle 0.3 s prsti i dalje pomereni od zaključane vrednosti → otključava se → **AKTIVNO**. I mali i spori pokreti se računaju (`UNLOCK_TOLERANCE`).
 - Ruka van kadra → ostaje zaključano.
 - **P** = ručna pauza, **Q** ili **Esc** zatvara program.
-- Vremena i tolerancije su u `config.py` (`LOCK_HOLD_SECONDS`, `LOCK_BUFFER_SECONDS`, `BUFFER_STILL_SECONDS`, `STILL_TOLERANCE`, `UNLOCK_TOLERANCE`).
+- Vremena i tolerancije su u `config.py` (`LOCK_HOLD_SECONDS`, `LOCK_BUFFER_SECONDS`, `STILL_TOLERANCE`, `UNLOCK_TOLERANCE`).
 
 ## Pokretanje
 

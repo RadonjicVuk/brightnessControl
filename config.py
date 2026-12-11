@@ -2,8 +2,9 @@
 
 # Kamera
 CAMERA_INDEX = 0          # 0 = ugradjena kamera laptopa
-FRAME_WIDTH = 640
-FRAME_HEIGHT = 480
+# Veca rezolucija = saka se bolje vidi sa vece daljine (ako FPS padne, vrati na 640x480)
+FRAME_WIDTH = 1280
+FRAME_HEIGHT = 720
 MIRROR = True             # prikaz kao u ogledalu
 
 # MediaPipe model (skida se automatski pri prvom pokretanju)
@@ -12,13 +13,15 @@ MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/latest/hand_landmarker.task"
 )
-MIN_DETECTION_CONFIDENCE = 0.8   # vise = manje laznih detekcija (npr. uvo)
-MIN_PRESENCE_CONFIDENCE = 0.8
-MIN_TRACKING_CONFIDENCE = 0.6
+# Nize = radi sa vece daljine, vise = manje laznih detekcija (npr. uvo).
+# Lazne detekcije dodatno filtriraju STABLE_FRAMES i provera prstiju ka kameri.
+MIN_DETECTION_CONFIDENCE = 0.6
+MIN_PRESENCE_CONFIDENCE = 0.6
+MIN_TRACKING_CONFIDENCE = 0.5
 
 # Dodatne provere da je to stvarno saka
-MIN_HANDEDNESS_SCORE = 0.8   # koliko je model siguran da je leva/desna saka
-MIN_HAND_SIZE_PX = 40        # zglob -> koren srednjeg prsta; manje = premalo/predaleko
+MIN_HANDEDNESS_SCORE = 0.7   # koliko je model siguran da je leva/desna saka
+MIN_HAND_SIZE_PX = 0         # zglob -> koren srednjeg prsta u pikselima; 0 = bez ogranicenja daljine
 STABLE_FRAMES = 4            # saka mora da prodje provere ovoliko frejmova zaredom
 
 # Vrhovi palca i kaziprsta ka kameri: 1 = pravo u kameru, 0 = paralelno ekranu.
@@ -43,9 +46,11 @@ LOCK_HOLD_SECONDS = 0.5
 # Kad je zakljucano, prvi pokret prstiju pokrece buffer: ovoliko sekundi nista ne
 # menja osvetljenje. Ako pokret traje i posle toga -> otkljucava se.
 LOCK_BUFFER_SECONDS = 0.3
-# Ako se tokom buffera prsti smire ovoliko sekundi (ili ruka nestane) -> ostaje zakljucano
-BUFFER_STILL_SECONDS = 0.15
+# Ako ruka nestane tokom buffera ili se prsti vrate na zakljucanu vrednost -> ostaje zakljucano
 # "Mirovanje" = odnos prstiju se ne menja vise od ovoga (odnos je rastojanje / velicina sake)
-STILL_TOLERANCE = 0.05
-# Koliko mora da se promeni odnos prstiju da bi se zakljucano otkljucalo
-UNLOCK_TOLERANCE = 0.15
+STILL_TOLERANCE = 0.03
+# Koliko mora da se promeni odnos prstiju (ukupno, od zakljucane vrednosti) da bi
+# se pokrenuo buffer / otkljucalo. Brzina pokreta nije bitna, i spor pokret se racuna.
+UNLOCK_TOLERANCE = 0.08
+# Filter odnosa prstiju protiv treperenja: 0..1, manje = mirnije
+RATIO_FILTER = 0.5

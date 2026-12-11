@@ -3,11 +3,11 @@
 Stanja:
   AKTIVNO     - pokret prstiju menja osvetljenje
   ZAKLJUCANO  - prsti su mirovali LOCK_HOLD_SECONDS; osvetljenje stoji
-  BUFFER      - bilo je zakljucano i prsti su se pomerili. Tokom
+  BUFFER      - bilo je zakljucano i prsti su se pomerili (ukupno > UNLOCK_TOLERANCE). Tokom
                 LOCK_BUFFER_SECONDS nista ne menja osvetljenje:
-                  * ruka nestane ili se smiri -> nazad na ZAKLJUCANO
+                  * ruka nestane ili se prsti vrate -> nazad na ZAKLJUCANO
                     (to je bilo samo spustanje ruke)
-                  * pokret traje i posle buffera -> AKTIVNO
+                  * prsti i dalje pomereni posle buffera -> AKTIVNO
 """
 import config
 
@@ -23,8 +23,6 @@ class LockController:
         self._still_start = None
         self._unlock_ref = None    # odnos prstiju u zakljucanom stanju
         self._buffer_start = None
-        self._move_ref = None      # poslednji polozaj kad je bilo pokreta (BUFFER)
-        self._last_move = None
 
     def update(self, ratio, now):
         """ratio = odnos palac-kaziprst ili None ako ruke nema (ili nije vazeca).
@@ -61,23 +59,23 @@ class LockController:
         if abs(ratio - self._unlock_ref) > config.UNLOCK_TOLERANCE:
             self.state = BUFFER
             self._buffer_start = now
-            self._move_ref, self._last_move = ratio, now
 
     # --- BUFFER ---
     def _update_buffer(self, ratio, now):
         if ratio is None:
             self._lock(None)  # ruka spustena / nestala
             return False
-        if abs(ratio - self._move_ref) > config.STILL_TOLERANCE:
-            self._move_ref, self._last_move = ratio, now
-        if now - self._last_move >= config.BUFFER_STILL_SECONDS:
-            self._lock(ratio)  # smirila se: nije bila namera da se menja
+        if now - self._buffer_start < config.LOCK_BUFFER_SECONDS:
             return False
-        if now - self._buffer_start >= config.LOCK_BUFFER_SECONDS:
-            # Pokret i dalje traje: korisnik zeli da menja osvetljenje
+        # Buffer istekao: gleda se UKUPNA promena od zakljucane vrednosti, ne brzina,
+        # pa se racuna i mali/spor pokret.
+        if abs(ratio - self._unlock_ref) > config.UNLOCK_TOLERANCE:
             self.state = ACTIVE
             self._still_ref, self._still_start = ratio, now
             return True
+        # Prsti su se vratili na zakljucanu vrednost: ostaje zakljucano
+        self.state = LOCKED
+        self._buffer_start = None
         return False
 
     def _lock(self, ratio):
