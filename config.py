@@ -42,8 +42,6 @@ STABLE_FRAMES = 4            # saka mora da prodje provere ovoliko frejmova zare
 # Vrhovi palca i kaziprsta ka kameri: 1 = pravo u kameru, 0 = paralelno ekranu.
 # Ispod ovoga kontrola ne radi. Manje = blaza provera.
 FINGER_POINTING_MIN = 0.4
-# Isto, ali u rezimu za daljinu (blaze, jer je saka mala i procena smera manje tacna)
-FAR_POINTING_MIN = 0.15
 # Ako kontrola radi samo kad su prsti upereni OD kamere, stavi True
 INVERT_POINTING_CHECK = False
 
